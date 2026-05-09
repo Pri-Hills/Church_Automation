@@ -2,45 +2,52 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
-import { defaultMembers, type Member, type MemberRole } from "@/lib/member-data";
+import { createMember, fetchMembers } from "@/lib/church-data";
+import { defaultMembers, type Member } from "@/lib/member-data";
 
 type MembersContextValue = {
   members: Member[];
-  addMember: (member: Omit<Member, "id">) => void;
+  isLoading: boolean;
+  addMember: (member: Omit<Member, "id">) => Promise<void>;
+  reloadMembers: () => Promise<void>;
 };
 
 const MembersContext = createContext<MembersContextValue | undefined>(undefined);
-const storageKey = "church_automation_members";
 
 export function MembersProvider({ children }: { children: React.ReactNode }) {
-  const [members, setMembers] = useState<Member[]>(() => {
-    if (typeof window === "undefined") return defaultMembers;
-    const stored = window.localStorage.getItem(storageKey);
-    if (!stored) return defaultMembers;
-    try {
-      const parsed = JSON.parse(stored) as Member[];
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultMembers;
-    } catch {
-      return defaultMembers;
-    }
-  });
+  const [members, setMembers] = useState<Member[]>(defaultMembers);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    window.localStorage.setItem(storageKey, JSON.stringify(members));
-  }, [members]);
-
-  const addMember = (member: Omit<Member, "id">) => {
-    const newMember: Member = {
-      id: `m-${Date.now()}`,
-      name: member.name,
-      dateOfBirth: member.dateOfBirth,
-      role: member.role as MemberRole,
-      className: member.className || "Unassigned",
+    const loadMembers = async () => {
+      try {
+        const rows = await fetchMembers();
+        setMembers(rows);
+      } catch {
+        setMembers(defaultMembers);
+      } finally {
+        setIsLoading(false);
+      }
     };
-    setMembers((prev) => [newMember, ...prev]);
+
+    void loadMembers();
+  }, []);
+
+  const reloadMembers = async () => {
+    const rows = await fetchMembers();
+    setMembers(rows);
   };
 
-  const value = useMemo(() => ({ members, addMember }), [members]);
+  const addMember = async (member: Omit<Member, "id">) => {
+    const created = await createMember(member);
+    setMembers((prev) => [created, ...prev]);
+  };
+
+  const value = useMemo(
+    () => ({ members, isLoading, addMember, reloadMembers }),
+    [members, isLoading],
+  );
+
   return <MembersContext.Provider value={value}>{children}</MembersContext.Provider>;
 }
 

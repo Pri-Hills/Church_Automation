@@ -10,26 +10,40 @@ import { useMembers } from "@/context/members-context";
 import { roleOptions, type MemberRole } from "@/lib/member-data";
 
 export default function MembersPage() {
-  const { members, addMember } = useMembers();
+  const { members, addMember, isLoading } = useMembers();
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [name, setName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
+  const [className, setClassName] = useState("");
   const [role, setRole] = useState<MemberRole>("Member");
   const pageSize = 5;
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!name.trim() || !dateOfBirth) return;
 
-    addMember({ name: name.trim(), dateOfBirth, role, className: "Unassigned" });
-    setName("");
-    setDateOfBirth("");
-    setRole("Member");
-    setIsAddMemberOpen(false);
-    setCurrentPage(1);
+    setIsSubmitting(true);
+    try {
+      await addMember({
+        name: name.trim(),
+        dateOfBirth,
+        role,
+        className: className.trim() || "Unassigned",
+      });
+      setName("");
+      setDateOfBirth("");
+      setClassName("");
+      setRole("Member");
+      setIsAddMemberOpen(false);
+      setCurrentPage(1);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const onSearch = () => {
@@ -107,6 +121,7 @@ export default function MembersPage() {
           <CardDescription>
             View all profiles, roles, and birthdays. Use search to quickly find a name.
           </CardDescription>
+          {isLoading && <p className="text-xs text-slate-500">Loading members from Supabase...</p>}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -224,6 +239,20 @@ export default function MembersPage() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <label htmlFor="member-class" className="text-sm font-medium text-slate-700">
+                    Class
+                  </label>
+                  <input
+                    id="member-class"
+                    type="text"
+                    value={className}
+                    onChange={(event) => setClassName(event.target.value)}
+                    placeholder="e.g. Class 2"
+                    className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-blue-300"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
                   <label htmlFor="role" className="text-sm font-medium text-slate-700">
                     Role
                   </label>
@@ -245,7 +274,9 @@ export default function MembersPage() {
                   <Button type="button" variant="outline" onClick={() => setIsAddMemberOpen(false)}>
                     Cancel
                   </Button>
-                  <Button type="submit">Add Member</Button>
+                  <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? "Saving..." : "Add Member"}
+                  </Button>
                 </div>
               </form>
             </CardContent>

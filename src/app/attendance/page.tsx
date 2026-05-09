@@ -1,15 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Save, Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useMembers } from "@/context/members-context";
-
-type ServiceKey = "service1" | "service2";
-type AttendanceState = "Present" | "Absent";
+import {
+  fetchAttendanceForService,
+  saveAttendanceForService,
+  type AttendanceState,
+  type ServiceKey,
+} from "@/lib/church-data";
 
 const initialAttendance: Record<ServiceKey, Record<string, AttendanceState>> = { service1: {}, service2: {} };
 
@@ -18,8 +21,25 @@ export default function AttendancePage() {
   const [activeService, setActiveService] = useState<ServiceKey>("service1");
   const [attendance, setAttendance] = useState(initialAttendance);
   const [savedMessage, setSavedMessage] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingService, setIsLoadingService] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const ensureServiceData = async (service: ServiceKey) => {
+    setIsLoadingService(true);
+    try {
+      const map = await fetchAttendanceForService(service);
+      setAttendance((prev) => ({
+        ...prev,
+        [service]: map,
+      }));
+    } catch {
+      setSavedMessage("Could not load attendance from Supabase.");
+    } finally {
+      setIsLoadingService(false);
+    }
+  };
 
   const presentCount = useMemo(
     () =>
@@ -47,15 +67,35 @@ export default function AttendancePage() {
   };
 
   const saveAttendance = () => {
-    setSavedMessage(
-      `Attendance saved for ${activeService === "service1" ? "1st Service" : "2nd Service"}.`,
-    );
-    setTimeout(() => setSavedMessage(""), 2500);
+    const rows = members.map((member) => ({
+      memberId: member.id,
+      status: (attendance[activeService][member.id] ?? "Absent") as AttendanceState,
+    }));
+
+    setIsSaving(true);
+    void saveAttendanceForService(activeService, rows)
+      .then(() => {
+        setSavedMessage(
+          `Attendance saved for ${activeService === "service1" ? "1st Service" : "2nd Service"}.`,
+        );
+      })
+      .catch(() => {
+        setSavedMessage("Could not save attendance to Supabase.");
+      })
+      .finally(() => {
+        setIsSaving(false);
+        setTimeout(() => setSavedMessage(""), 2500);
+      });
   };
 
   const onSearch = () => {
     setSearchQuery(searchInput.trim());
   };
+
+  useEffect(() => {
+    void ensureServiceData(activeService);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -69,13 +109,19 @@ export default function AttendancePage() {
         <div className="flex gap-2">
           <Button
             variant={activeService === "service1" ? "default" : "outline"}
-            onClick={() => setActiveService("service1")}
+            onClick={() => {
+              setActiveService("service1");
+              void ensureServiceData("service1");
+            }}
           >
             1st Service
           </Button>
           <Button
             variant={activeService === "service2" ? "default" : "outline"}
-            onClick={() => setActiveService("service2")}
+            onClick={() => {
+              setActiveService("service2");
+              void ensureServiceData("service2");
+            }}
           >
             2nd Service
           </Button>
@@ -115,12 +161,17 @@ export default function AttendancePage() {
               {activeService === "service1" ? "1st Service" : "2nd Service"}.
             </CardDescription>
           </div>
-          <Button onClick={saveAttendance}>
+          <Button onClick={saveAttendance} disabled={isSaving || isLoadingService}>
             <Save className="size-4" />
-            Save Attendance
+            {isSaving ? "Saving..." : "Save Attendance"}
           </Button>
         </CardHeader>
         <CardContent>
+          {isLoadingService && (
+            <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+              Loading service attendance...
+            </div>
+          )}
           <div className="mb-4 flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
